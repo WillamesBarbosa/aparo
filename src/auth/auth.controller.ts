@@ -12,6 +12,7 @@ import { RegisterDto } from './dto/register.dto';
 import { LocalAuthGuard } from './guards/local-auth.guard';
 import { BarbershopsService } from '../barbershops/barbershops.service';
 import { Throttle } from '@nestjs/throttler';
+import { RefreshTokenDto } from './dto/refresh-token.dto';
 
 interface AuthenticatedRequest extends Request {
   user: {
@@ -46,6 +47,12 @@ export class AuthController {
     const response = await this.authService.refresh(body.refreshToken);
 
     return response;
+  }
+
+  @Post('logout')
+  @HttpCode(204)
+  async logout(@Body() dto: RefreshTokenDto) {
+    await this.authService.logout(dto.refreshToken);
   }
 
   @Throttle({ login: { ttl: 60000, limit: 10 } })

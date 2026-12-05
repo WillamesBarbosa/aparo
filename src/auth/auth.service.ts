@@ -47,6 +47,25 @@ export class AuthService {
     return this.generateTokens(payload.sub, payload.email);
   }
 
+  async logout(refreshToken: string): Promise<void> {
+    let payload: { sub: string };
+
+    try {
+      payload = this.jwtService.verify(refreshToken, {
+        secret: this.configService.getOrThrow('JWT_REFRESH_SECRET'),
+      });
+    } catch {
+      return; // invalid or expired token: nothing to revoke, logout is idempotent
+    }
+
+    const key = `refresh:${payload.sub}`;
+    const stored = await this.redis.get(key);
+
+    // only revoke if this is the token currently stored; a stale token must not
+    // end the session that is active in another tab
+    if (stored === refreshToken) await this.redis.del(key);
+  }
+
   private async generateTokens(userId: string, email: string) {
     const payload = { sub: userId, email };
 

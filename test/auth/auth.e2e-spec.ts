@@ -60,6 +60,7 @@ describe('Auth (e2e)', () => {
         user: { id: string; email: string };
         tokens: { accessToken: string; refreshToken: string };
       };
+      console.log(body);
       expect(body).toHaveProperty('user');
       expect(body).toHaveProperty('tokens');
       expect(body.tokens).toHaveProperty('accessToken');
@@ -161,6 +162,74 @@ describe('Auth (e2e)', () => {
           refreshToken: `${refreshToken}`,
         })
         .expect(200);
+    });
+  });
+
+  describe('POST /api/auth/logout', () => {
+    const signup = async (email = 'logout@test.com') => {
+      const res = await request(app.getHttpServer())
+        .post('/api/auth/register')
+        .send({
+          name: 'Will',
+          email,
+          password: '123456',
+          barbershopName: 'Barbearia do Will',
+        })
+        .expect(201);
+
+      return (res.body as { tokens: { refreshToken: string } }).tokens
+        .refreshToken;
+    };
+
+    const logout = (refreshToken: string) =>
+      request(app.getHttpServer())
+        .post('/api/auth/logout')
+        .send({ refreshToken });
+
+    const refresh = (refreshToken: string) =>
+      request(app.getHttpServer())
+        .post('/api/auth/refresh')
+        .send({ refreshToken });
+
+    test('revokes the refresh token', async () => {
+      const token = await signup();
+
+      await logout(token).expect(204);
+
+      const response = await refresh(token).expect(401);
+      expect(response.body).toHaveProperty('message', 'Refresh token revoked');
+    });
+
+    test('is idempotent', async () => {
+      const token = await signup();
+
+      await logout(token).expect(204);
+      await logout(token).expect(204);
+    });
+
+    test('returns 204 for a garbage token', async () => {
+      await logout('not-a-token').expect(204);
+    });
+
+    test('returns 400 without a body', async () => {
+      await request(app.getHttpServer())
+        .post('/api/auth/logout')
+        .send({})
+        .expect(400);
+    });
+
+    test('a stale token does not end the current session', async () => {
+      const oldToken = await signup();
+
+      // tokens are signed with a per-second timestamp, so wait to get a different one
+      await new Promise((resolve) => setTimeout(resolve, 1100));
+
+      const rotated = await refresh(oldToken).expect(200);
+      const newToken = (rotated.body as { refreshToken: string }).refreshToken;
+
+      await logout(oldToken).expect(204);
+
+      await refresh(newToken).expect(200);
     });
   });
 });
