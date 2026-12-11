@@ -1,6 +1,6 @@
 # Aparo API
 
-Sistema de agendamento para barbearias. Notificações automáticas via WhatsApp estão planejadas (veja "Módulos pendentes").
+Sistema de agendamento para barbearias. Lembretes por notificação (push no navegador e WhatsApp) estão planejados (veja "Módulos pendentes").
 
 ## Stack
 
@@ -90,6 +90,7 @@ npm run test:cov
 - Helpers em `src/common/helpers`: `setupBarbershop` (cria usuário, barbearia, serviço e agenda de segunda; aceita um e-mail para montar duas barbearias), `nextMonday` / `nextWeekday` (datas futuras), `barbershopNow` e `createAppointmentDirect` (insere o agendamento direto no banco, sem passar pelas regras).
 - Não usar datas fixas: as regras de data passada fariam os testes quebrarem com o tempo. Use `nextMonday(hora)` ou `nextWeekday(dia, hora)`.
 - Testes de segurança devem conferir o estado do banco além do status HTTP, e testes de erro devem conferir o campo `message`, para não passarem pelo motivo errado.
+- A limpeza do banco nos e2e precisa seguir a ordem das dependências: appointments, schedules, services, customers, barbershops, users.
 
 ## Estrutura do projeto
 
@@ -121,7 +122,7 @@ test/
 
 Os horários são gravados na convenção **"UTC = horário local"**: 09:00 no Recife é gravado como `09:00Z`, sem conversão de fuso. O "agora" da barbearia vem de `barbershopNow()` (`Date.now()` menos 3 horas; o Brasil não tem horário de verão desde 2019).
 
-Em regra de negócio não se usa `new Date()` diretamente, e a leitura de datas é sempre feita com os métodos `getUTC*`.
+Em regra de negócio não se usa `new Date()` diretamente, e a leitura de datas é sempre feita com os métodos `getUTC*`. Qualquer comparação com "agora" (lembretes, por exemplo) deve usar `barbershopNow()`.
 
 ## Endpoints
 
@@ -131,16 +132,19 @@ Em regra de negócio não se usa `new Date()` diretamente, e a leitura de datas 
 POST /api/auth/register   → registra barbeiro e cria barbearia automaticamente
 POST /api/auth/login      → retorna accessToken e refreshToken
 POST /api/auth/refresh    → renova tokens com rotação via Redis
+POST /api/auth/logout     → revoga o refresh token (público, responde 204 sem corpo)
 ```
+
+O refresh token fica guardado em `refresh:<userId>` no Redis. O logout recebe `{ refreshToken }` e só apaga a chave se o token recebido for o que está guardado; token inválido, expirado ou já revogado também responde 204 (idempotente).
 
 ### Users
 
-```
-POST   /api/users         → cria usuário
-GET    /api/users/:id     → busca usuário
-PUT    /api/users/:id     → atualiza usuário
-DELETE /api/users/:id     → deleta usuário
-```
+POST /api/users → (público) cria usuário, sem barbearia
+GET /api/users → (JWT) dados do usuário autenticado
+PUT /api/users → (JWT) atualiza o usuário autenticado
+DELETE /api/users → (JWT) exclui o usuário autenticado
+
+O id vem sempre do token, nunca da URL. O cadastro é feito por `POST /api/auth/register`. A exclusão falha enquanto o usuário tiver uma barbearia (veja "Melhorias futuras").
 
 ### Barbershops (JWT)
 
@@ -242,7 +246,7 @@ Respostas de erro seguem o formato do Nest: `{ "message": "...", "error": "...",
 ## Funcionalidades do MVP
 
 - Registro e autenticação de barbeiros com JWT
-- Refresh token com rotação e invalidação via Redis
+- Refresh token com rotação, e logout que invalida o token via Redis
 - Cadastro e gerenciamento de barbearias
 - Cadastro de serviços com nome, preço e duração
 - Configuração de horários de funcionamento por dia da semana com upsert
@@ -262,12 +266,15 @@ Respostas de erro seguem o formato do Nest: `{ "message": "...", "error": "...",
 
 ## Módulos pendentes
 
+- Notificações push no navegador (Web Push) para lembrar o cliente do agendamento
 - Notificações via WhatsApp (aguardando CNPJ para API oficial Meta)
 - Histórico de agendamentos por cliente
 
 ## Melhorias futuras
 
+- Exclusão de conta: hoje falha quando o usuário tem barbearia (chave estrangeira). O desenho correto é soft delete ou uma transação com confirmação, e não um cascade, que apagaria todo o histórico
 - A checagem de conflito e a gravação do agendamento não são atômicas; a solução definitiva é no banco (índice único ou transação com bloqueio)
+- Refresh tokens gerados no mesmo segundo são idênticos; um `jti` aleatório no payload resolveria
 - Flag explícita de encaixe, aceita só na rota autenticada
 - Mensagem do 409 indicando qual agendamento conflitou
 - Proteger a mudança de status contra requisições concorrentes
