@@ -22,10 +22,7 @@ async function bootstrap() {
 
   const app = await NestFactory.create(AppModule, { bufferLogs: true });
   app.enableCors({
-    origin: [
-      'http://localhost:3000',
-      'aparo-front-eqwawoptr-willames-da-silva-barbosas-projects.vercel.app',
-    ],
+    origin: ['http://localhost:3000', process.env.FRONT_URL],
   });
   app.useLogger(app.get(Logger));
   app.use(helmet());
